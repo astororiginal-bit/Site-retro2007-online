@@ -40,8 +40,8 @@
     <div class="win" style="width:320px">
       <div class="bar"><span>Instant Chat 2007 — Entrar</span><span>X</span></div>
       <div style="padding:10px">
-        Nick:<br><input id="lNick" style="width:100%"><br><br>
-        Senha:<br><input type="password" id="lPass" style="width:100%"><br><br>
+        Nick:<br><input id="lNick" style="width:100%" onkeydown="if(event.key==='Enter')login()"><br><br>
+        Senha:<br><input type="password" id="lPass" style="width:100%" onkeydown="if(event.key==='Enter')login()"><br><br>
         <button style="width:100%;font-weight:bold" onclick="login()">Entrar / Criar</button>
         <p id="lErr" style="color:#900;font-weight:bold"></p>
       </div>
@@ -182,11 +182,16 @@
       { n: "Estrela", u: "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="90" height="70"><rect width="90" height="70" fill="#001a33"/><polygon points="45,10 52,28 71,28 56,40 62,58 45,47 28,58 34,40 19,28 38,28" fill="#ffd700"><animateTransform attributeName="transform" type="rotate" values="0 45 34;360 45 34" dur="2.5s" repeatCount="indefinite"/></polygon></svg>') }
     ];
 
-    gifBar.innerHTML = GIFS.map((g) => {
+    gifBar.innerHTML = GIFS.map((g, idx) => {
       const safeN = g.n.replace(/'/g, "");
-      const safeU = g.u.replace(/'/g, "%27");
-      return `<button onclick="sendGif('${safeN}','${safeU}')"><img src="${g.u}" style="width:42px;height:32px;display:block;margin:auto"><small>${g.n}</small></button>`;
+      return `<button onclick="sendGifByIdx(${idx})"><img src="${g.u}" alt="${esc(safeN)}" style="width:42px;height:32px;display:block;margin:auto"><small>${esc(safeN)}</small></button>`;
     }).join("");
+
+    async function sendGifByIdx(idx) {
+      const g = GIFS[idx];
+      if (!g) return;
+      await sendGif(g.n, g.u);
+    }
 
     function playRetro(kind, force) {
       if (muted && !force) return;
@@ -274,7 +279,7 @@
 
     async function apiPost(url, data) {
       const ac = new AbortController();
-      const tm = setTimeout(() => ac.abort(), 10000);
+      const tm = setTimeout(() => ac.abort(), 12000);
       try {
         const r = await fetch(url, {
           method: "POST",
@@ -305,9 +310,9 @@
         prCol.value = d.color || "#000080";
         prBio.value = d.bio || "";
         lErr.textContent = "";
-        poll();
+        await poll();
       } catch (e) {
-        lErr.textContent = e.name === "AbortError" ? "Tempo esgotado no túnel" : "Erro de conexão";
+        lErr.textContent = e.name === "AbortError" ? "Tempo esgotado no servidor" : "Erro de conexão";
       }
     }
 
@@ -400,6 +405,4 @@
         dockStatus.textContent = me.status || "Online";
 
         const sec = Math.floor((me.activeMs || 0) / 1000);
-        const ok1 = sec >= 60, ok2 = sec >= 180 || mySent >= 5, ok3 = sec >= 600 || mySent >= 15;
-        m1Bar.style.width = Math.min(100, Math.round((sec / 60) * 100)) + "%";
-        m1Txt.textContent = (ok1 ? "[✓] " : "1
+        const ok1 = sec >=
