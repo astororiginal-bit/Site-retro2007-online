@@ -39,12 +39,12 @@
   <div id="login">
     <div class="win" style="width:320px">
       <div class="bar"><span>Instant Chat 2007 — Entrar</span><span>X</span></div>
-      <div style="padding:10px">
-        Nick:<br><input id="lNick" style="width:100%" autocomplete="username" onkeydown="if(event.key==='Enter')login()"><br><br>
-        Senha:<br><input type="password" id="lPass" style="width:100%" autocomplete="current-password" onkeydown="if(event.key==='Enter')login()"><br><br>
-        <button id="lBtn" type="button" style="width:100%;font-weight:bold" onclick="login()">Entrar / Criar</button>
+      <form id="loginForm" style="padding:10px" onsubmit="event.preventDefault(); login();">
+        Nick:<br><input id="lNick" style="width:100%" autocomplete="username"><br><br>
+        Senha:<br><input type="password" id="lPass" style="width:100%" autocomplete="current-password"><br><br>
+        <button id="lBtn" type="submit" style="width:100%;font-weight:bold">Entrar / Criar</button>
         <p id="lErr" style="color:#900;font-weight:bold;min-height:18px;margin:8px 0 0"></p>
-      </div>
+      </form>
     </div>
   </div>
 
@@ -279,5 +279,175 @@
 
     function starTxt(n) {
       const val = Math.max(0, Math.min(5, Number(n) || 0));
-      return val > 0 ? "
-                                                                
+      return val > 0 ? "★".repeat(val) + "☆".repeat(5 - val) : "☆☆☆☆☆";
+    }
+
+    function nickSpan(name, col, rgb, vip) {
+      const n = rgb
+        ? `<span class="rgb-nick">${esc(name)}</span>`
+        : `<b style="color:${esc(col || "#000080")}">${esc(name)}</b>`;
+      return n + (vip ? '<span class="badge-vip">VIP 2007</span>' : "");
+    }
+
+    function fmtSec(ms) {
+      const s = Math.max(0, Math.floor((ms || 0) / 1000));
+      const h = Math.floor(s / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      const r = s % 60;
+      return h > 0
+        ? `${h}h ${m}m ${r}s`
+        : `${String(m).padStart(2, "0")}m ${String(r).padStart(2, "0")}s`;
+    }
+
+    function aba(a) {
+      document.querySelectorAll(".tab").forEach((e) => e.classList.remove("on"));
+      const tab = $("t_" + a);
+      if (tab) tab.classList.add("on");
+      if (a === "grupo") mkChk();
+    }
+
+    function toggleVip() {
+      vipOn = !vipOn;
+      try { localStorage.setItem("vip2007", vipOn ? "1" : "0"); } catch {}
+      render();
+    }
+
+    function dmId(a, b) {
+      return [a, b].sort().join("__dm__");
+    }
+
+    async function apiPost(url, data) {
+      const ac = new AbortController();
+      const tm = setTimeout(() => ac.abort(), 12000);
+      try {
+        const r = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(data),
+          signal: ac.signal
+        });
+        clearTimeout(tm);
+        const raw = await r.text();
+        let d = {};
+        try {
+          d = raw ? JSON.parse(raw) : {};
+        } catch {
+          return { ok: false, d: { error: `Resposta inesperada (${r.status})` } };
+        }
+        return { ok: r.ok, d };
+      } catch (e) {
+        clearTimeout(tm);
+        throw e;
+      }
+    }
+
+    async function login() {
+      if (loginBusy) return;
+      const nick = ($("lNick") && $("lNick").value || "").trim();
+      const pass = ($("lPass") && $("lPass").value || "").trim();
+      if (!nick || !pass) {
+        if ($("lErr")) $("lErr").textContent = "Preencha nick e senha";
+        return;
+      }
+
+      loginBusy = true;
+      if ($("lBtn")) $("lBtn").disabled = true;
+      if ($("lErr")) $("lErr").textContent = "Conectando...";
+
+      try {
+        const { ok, d } = await apiPost("/api/login", { nick, pass });
+        if (!ok || !d) {
+          if ($("lErr")) $("lErr").textContent = (d && d.error) || "Não foi possível entrar";
+          return;
+        }
+        U = d.nick || nick;
+        P = pass;
+        try {
+          localStorage.setItem("u2007", U);
+          localStorage.setItem("p2007", P);
+        } catch {}
+
+        if ($("login")) $("login").style.display = "none";
+        if ($("prSub")) $("prSub").value = d.subnick || "";
+        if ($("prCol")) $("prCol").value = d.color || "#000080";
+        if ($("prBio")) $("prBio").value = d.bio || "";
+        if ($("lErr")) $("lErr").textContent = "";
+
+        if (!pollTimer) {
+          pollTimer = setInterval(poll, 4000);
+        }
+        poll().catch(() => {});
+      } catch (e) {
+        if ($("lErr")) {
+          $("lErr").textContent = e && e.name === "AbortError"
+            ? "Servidor demorou para responder. Tente novamente."
+            : "Erro de conexão. Tente novamente.";
+        }
+      } finally {
+        loginBusy = false;
+        if ($("lBtn")) $("lBtn").disabled = false;
+      }
+    }
+
+    async function setSt() {
+      await apiPost("/api/st", { nick: U, pass: P, status: $("mySt").value });
+      poll();
+    }
+
+    async function savePr() {
+      const avatarData = await toB64($("prAv").files[0]);
+      await apiPost("/api/pr", {
+        nick: U,
+        pass: P,
+        subnick: $("prSub").value,
+        color: $("prCol").value,
+        bio: $("prBio").value,
+        avatarData
+      });
+      $("prAv").value = "";
+      $("prOk").textContent = "Salvo!";
+      setTimeout(() => { $("prOk").textContent = ""; }, 2000);
+      poll();
+    }
+
+    function sala(t, id, tit, who = "") {
+      S = { t, id, tit, who };
+      aba("chat");
+      render();
+    }
+
+    function mkChk() {
+      if (!DB || !DB.users) return;
+      $("gChk").innerHTML = Object.values(DB.users)
+        .filter((x) => x.nick !== U)
+        .map((x) => `<label><input type="checkbox" class="gc" value="${esc(x.nick)}"> ${esc(x.nick)}</label><br>`)
+        .join("") || "<small>Sem outros usuários</small>";
+    }
+
+    async function mkGrp() {
+      const members = Array.from(document.querySelectorAll(".gc:checked")).map((c) => c.value);
+      const { ok, d } = await apiPost("/api/grp", {
+        nick: U,
+        pass: P,
+        name: $("gName").value.trim(),
+        members
+      });
+      if (ok && d.group) {
+        $("gName").value = "";
+        await poll();
+        sala("group", d.group.id, "Grupo: " + d.group.name);
+      } else {
+        alert((d && d.error) || "Erro ao criar grupo");
+      }
+    }
+
+    async function pub() {
+      const imageData = await toB64($("pImg").files[0]);
+      const { ok, d } = await apiPost("/api/pub", {
+        nick: U,
+        pass: P,
+        text: $("pTxt").value.trim(),
+        imageData
+      });
+      if (ok) {
+        $(
