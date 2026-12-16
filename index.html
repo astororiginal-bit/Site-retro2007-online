@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="pt">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -40,10 +40,10 @@
     <div class="win" style="width:320px">
       <div class="bar"><span>Instant Chat 2007 — Entrar</span><span>X</span></div>
       <div style="padding:10px">
-        Nick:<br><input id="lNick" style="width:100%" onkeydown="if(event.key==='Enter')login()"><br><br>
-        Senha:<br><input type="password" id="lPass" style="width:100%" onkeydown="if(event.key==='Enter')login()"><br><br>
-        <button id="lBtn" style="width:100%;font-weight:bold" onclick="login()">Entrar / Criar</button>
-        <p id="lErr" style="color:#900;font-weight:bold;min-height:16px"></p>
+        Nick:<br><input id="lNick" style="width:100%"><br><br>
+        Senha:<br><input type="password" id="lPass" style="width:100%"><br><br>
+        <button style="width:100%;font-weight:bold" onclick="login()">Entrar / Criar</button>
+        <p id="lErr" style="color:#900;font-weight:bold"></p>
       </div>
     </div>
   </div>
@@ -162,32 +162,244 @@
   </div>
 
   <script>
-    const $ = (id) => document.getElementById(id);
-
-    let U = "";
-    let P = "";
+    let U = localStorage.getItem("u2007") || "";
+    let P = localStorage.getItem("p2007") || "";
     let S = { t: "public", id: "geral", tit: "Chat Geral", who: "" };
-    let DB = null;
-    let muted = false;
-    let lastMsgCount = 0;
-    let lastNudge = 0;
-    let vipOn = false;
-    let pollTimer = null;
-    let pollingBusy = false;
-
-    try {
-      U = localStorage.getItem("u2007") || "";
-      P = localStorage.getItem("p2007") || "";
-      vipOn = localStorage.getItem("vip2007") === "1";
-    } catch {}
+    let DB = null, muted = false, lastMsgCount = 0, lastNudge = 0;
+    let vipOn = localStorage.getItem("vip2007") === "1";
 
     const DEF_AV = "data:image/svg+xml;utf8," + encodeURIComponent(
       '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#000080"/><circle cx="32" cy="22" r="11" fill="#ffd700"/><path d="M12 58c3-13 37-13 40 0" fill="#fff"/></svg>'
     );
+    dockAv.src = DEF_AV;
+    sndChoice.value = localStorage.getItem("snd2007") || "msn";
 
     const GIFS = [
       { n: "Dancinha", u: "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="90" height="70"><rect width="90" height="70" fill="#000080"/><circle cx="45" cy="24" r="10" fill="#ffdb58"/><rect x="35" y="36" width="20" height="18" fill="#00ffff"><animateTransform attributeName="transform" type="rotate" values="-12 45 45;12 45 45;-12 45 45" dur="0.5s" repeatCount="indefinite"/></rect><text x="12" y="66" fill="#fff" font-size="10">DANCE 2007</text></svg>') },
-      { n: "Coracao", u: "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="90" height="70"><rect width="90" height="70" fill="#2b002b"/><path d="M45 56 C18 38 18 16 33 16 C40 16 44 21 45 25 C46 21 50 16 57 16 C72 16 72 38 45 56Z" fill="#ff2a85"><animateTransform attributeName="transform" type="scale" values="0.9;1.12;0.9" additive="sum" dur="0.7s" repeatCount="indefinite"/></path></svg>') },
+      { n: "Coração", u: "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="90" height="70"><rect width="90" height="70" fill="#2b002b"/><path d="M45 56 C18 38 18 16 33 16 C40 16 44 21 45 25 C46 21 50 16 57 16 C72 16 72 38 45 56Z" fill="#ff2a85"><animateTransform attributeName="transform" type="scale" values="0.9;1.12;0.9" additive="sum" dur="0.7s" repeatCount="indefinite"/></path></svg>') },
       { n: "LOL", u: "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="90" height="70"><rect width="90" height="70" fill="#111"/><text x="14" y="32" fill="#19c337" font-family="monospace" font-size="14">xD LOL!</text><text x="14" y="52" fill="#ffd700" font-family="monospace" font-size="10">56k RETRO</text></svg>') },
-      { n: "Alerta", u: "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="90" height="70"><rect width="90" height="70" fill="#800000"><animate attributeName="fill" values="#800000;#ff0000;#80000
-              
+      { n: "Alerta!", u: "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="90" height="70"><rect width="90" height="70" fill="#800000"><animate attributeName="fill" values="#800000;#ff0000;#800000" dur="0.4s" repeatCount="indefinite"/></rect><text x="18" y="40" fill="#fff" font-weight="bold" font-size="14">NUDGE!</text></svg>') },
+      { n: "Estrela", u: "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="90" height="70"><rect width="90" height="70" fill="#001a33"/><polygon points="45,10 52,28 71,28 56,40 62,58 45,47 28,58 34,40 19,28 38,28" fill="#ffd700"><animateTransform attributeName="transform" type="rotate" values="0 45 34;360 45 34" dur="2.5s" repeatCount="indefinite"/></polygon></svg>') }
+    ];
+
+    gifBar.innerHTML = GIFS.map((g) => {
+      const safeN = g.n.replace(/'/g, "");
+      const safeU = g.u.replace(/'/g, "%27");
+      return `<button onclick="sendGif('${safeN}','${safeU}')"><img src="${g.u}" style="width:42px;height:32px;display:block;margin:auto"><small>${g.n}</small></button>`;
+    }).join("");
+
+    function playRetro(kind, force) {
+      if (muted && !force) return;
+      try {
+        const ac = new (window.AudioContext || window.webkitAudioContext)();
+        const o = ac.createOscillator();
+        const g = ac.createGain();
+        g.gain.value = 0.05;
+        o.connect(g);
+        g.connect(ac.destination);
+        const t = ac.currentTime;
+        if (kind === "laser") {
+          o.type = "sawtooth";
+          o.frequency.setValueAtTime(980, t);
+          o.frequency.exponentialRampToValueAtTime(220, t + 0.18);
+          o.start(t); o.stop(t + 0.19);
+        } else if (kind === "call") {
+          o.type = "square";
+          o.frequency.setValueAtTime(520, t);
+          o.frequency.setValueAtTime(780, t + 0.08);
+          o.start(t); o.stop(t + 0.18);
+        } else {
+          o.type = "triangle";
+          o.frequency.setValueAtTime(660, t);
+          o.frequency.setValueAtTime(880, t + 0.07);
+          o.start(t); o.stop(t + 0.16);
+        }
+      } catch {}
+    }
+
+    function saveSndPref() {
+      localStorage.setItem("snd2007", sndChoice.value);
+      playRetro(sndChoice.value, true);
+    }
+    function toggleMute() {
+      muted = !muted;
+      mBtn.textContent = "Som: " + (muted ? "OFF" : "ON");
+    }
+    function tog(id) {
+      const e = document.getElementById(id);
+      e.style.display = e.style.display === "flex" ? "none" : "flex";
+    }
+    function esc(s) {
+      return String(s || "").replace(/[&<>"']/g, (c) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[c]));
+    }
+    function toB64(f) {
+      return new Promise((r) => {
+        if (!f) return r("");
+        const fr = new FileReader();
+        fr.onload = () => r(fr.result);
+        fr.readAsDataURL(f);
+      });
+    }
+    function starTxt(n) {
+      return n > 0 ? "★".repeat(n) + "☆".repeat(5 - n) : "☆☆☆☆☆";
+    }
+    function nickSpan(name, col, rgb, vip) {
+      const n = rgb
+        ? `<span class="rgb-nick">${esc(name)}</span>`
+        : `<b style="color:${esc(col || "#000080")}">${esc(name)}</b>`;
+      return n + (vip ? '<span class="badge-vip">VIP 2007</span>' : "");
+    }
+    function fmtSec(ms) {
+      const s = Math.max(0, Math.floor((ms || 0) / 1000));
+      const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+      return h > 0
+        ? `${h}h ${m}m ${r}s`
+        : `${String(m).padStart(2, "0")}m ${String(r).padStart(2, "0")}s`;
+    }
+    function aba(a) {
+      document.querySelectorAll(".tab").forEach((e) => e.classList.remove("on"));
+      document.getElementById("t_" + a).classList.add("on");
+      if (a === "grupo") mkChk();
+    }
+    function toggleVip() {
+      vipOn = !vipOn;
+      localStorage.setItem("vip2007", vipOn ? "1" : "0");
+      render();
+    }
+    function dmId(a, b) {
+      return [a, b].sort().join("__dm__");
+    }
+
+    async function apiPost(url, data) {
+      const ac = new AbortController();
+      const tm = setTimeout(() => ac.abort(), 10000);
+      try {
+        const r = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(data),
+          signal: ac.signal
+        });
+        clearTimeout(tm);
+        const d = await r.json();
+        return { ok: r.ok, d };
+      } catch (e) {
+        clearTimeout(tm);
+        throw e;
+      }
+    }
+
+    async function login() {
+      const nick = lNick.value.trim(), pass = lPass.value.trim();
+      if (!nick || !pass) { lErr.textContent = "Preencha nick e senha"; return; }
+      lErr.textContent = "Conectando...";
+      try {
+        const { ok, d } = await apiPost("/api/login", { nick, pass });
+        if (!ok) { lErr.textContent = d.error || "Erro ao entrar"; return; }
+        U = d.nick; P = pass;
+        try { localStorage.setItem("u2007", U); localStorage.setItem("p2007", P); } catch {}
+        document.getElementById("login").style.display = "none";
+        prSub.value = d.subnick || "";
+        prCol.value = d.color || "#000080";
+        prBio.value = d.bio || "";
+        lErr.textContent = "";
+        poll();
+      } catch (e) {
+        lErr.textContent = e.name === "AbortError" ? "Tempo esgotado no túnel" : "Erro de conexão";
+      }
+    }
+
+    async function setSt() {
+      await apiPost("/api/st", { nick: U, pass: P, status: mySt.value });
+      poll();
+    }
+    async function savePr() {
+      const avatarData = await toB64(prAv.files[0]);
+      await apiPost("/api/pr", { nick: U, pass: P, subnick: prSub.value, color: prCol.value, bio: prBio.value, avatarData });
+      prAv.value = "";
+      prOk.textContent = "Salvo!";
+      setTimeout(() => { prOk.textContent = ""; }, 2000);
+      poll();
+    }
+    function sala(t, id, tit, who = "") {
+      S = { t, id, tit, who };
+      aba("chat");
+      render();
+    }
+    function mkChk() {
+      if (!DB) return;
+      gChk.innerHTML = Object.values(DB.users)
+        .filter((x) => x.nick !== U)
+        .map((x) => `<label><input type="checkbox" class="gc" value="${esc(x.nick)}"> ${esc(x.nick)}</label><br>`)
+        .join("") || "<small>Sem outros usuários</small>";
+    }
+    async function mkGrp() {
+      const members = Array.from(document.querySelectorAll(".gc:checked")).map((c) => c.value);
+      const { ok, d } = await apiPost("/api/grp", { nick: U, pass: P, name: gName.value.trim(), members });
+      if (ok) { gName.value = ""; await poll(); sala("group", d.group.id, "Grupo: " + d.group.name); }
+      else alert(d.error);
+    }
+    async function pub() {
+      const imageData = await toB64(pImg.files[0]);
+      const { ok } = await apiPost("/api/pub", { nick: U, pass: P, text: pTxt.value.trim(), imageData });
+      if (ok) { pTxt.value = ""; pImg.value = ""; await poll(); aba("mural"); }
+    }
+    function addTxt(t) { mIn.value += t; mIn.focus(); }
+    async function pingTyp() {
+      if (!U) return;
+      apiPost("/api/typ", { nick: U, pass: P, roomId: S.id }).catch(() => {});
+    }
+    async function nudge() {
+      const now = Date.now();
+      if (now - lastNudge < 10000) { alert("Espere alguns segundos para chamar de novo!"); return; }
+      lastNudge = now;
+      mainWin.style.transform = "translateX(5px)";
+      setTimeout(() => { mainWin.style.transform = "translateX(-5px)"; }, 80);
+      setTimeout(() => { mainWin.style.transform = ""; }, 160);
+      playRetro("call", true);
+      await sendRaw("⚡ CHAMOU A ATENÇÃO! ⚡");
+    }
+    async function sendGif(name, url) {
+      gifBar.style.display = "none";
+      await apiPost("/api/msg", { nick: U, pass: P, roomId: S.id, text: "[GIF: " + name + "]", gif: url, vip: vipOn });
+      poll();
+    }
+    async function sendMsg() {
+      const t = mIn.value.trim();
+      if (!t) return;
+      mIn.value = "";
+      await sendRaw(t);
+    }
+    async function sendRaw(text) {
+      await apiPost("/api/msg", { nick: U, pass: P, roomId: S.id, text, vip: vipOn });
+      poll();
+    }
+    async function reactPost(id, tag) {
+      await apiPost("/api/react", { nick: U, pass: P, postId: id, tag });
+      poll();
+    }
+
+    function render() {
+      if (!DB || !U) return;
+      const now = Date.now();
+      clk.textContent = new Date().toTimeString().slice(0, 5);
+      const me = DB.users[U];
+      if (me) {
+        meN.innerHTML = nickSpan(me.nick, me.color, me.rgb, false);
+        meSts.textContent = starTxt(me.stars || 0);
+        meSub.textContent = me.subnick || "";
+        meDays.textContent = "Tempo acumulado: " + (me.days || 0) + "d | Meta máx RGB: 45d";
+        mySt.value = me.status || "Online";
+        dockAv.src = me.avatar || DEF_AV;
+        dockNick.innerHTML = nickSpan(me.nick, me.color, me.rgb, vipOn);
+        dockTime.textContent = fmtSec(me.activeMs || 0);
+        const mySent = (DB.messages || []).filter((m) => m.from === U).length;
+        dockMsgs.textContent = "Mensagens enviadas: " + mySent;
+        dockStatus.textContent = me.status || "Online";
+
+        const sec = Math.floor((me.activeMs || 0) / 1000);
+        const ok1 = sec >= 60, ok2 = sec >= 180 || mySent >= 5, ok3 = sec >= 600 || mySent >= 15;
+        m1Bar.style.width = Math.min(100, Math.round((sec / 60) * 100)) + "%";
+        m1Txt.textContent = (ok1 ? "[✓] " : "1
