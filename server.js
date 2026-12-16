@@ -27,7 +27,7 @@ const hash = (s) => crypto.createHash("sha256").update(String(s)).digest("hex");
 function calcStars(u, now) {
   let activeMs = Number(u.activeMs || 0);
   if (u.status !== "Offline" && u.lastPing) {
-    activeMs += Math.min(now - Number(u.lastPing), 15000);
+    activeMs += Math.min(Math.max(0, now - Number(u.lastPing)), 15000);
   }
   const days = activeMs / DAY_MS;
   let earned = 0;
@@ -42,39 +42,46 @@ function calcStars(u, now) {
   return { stars, days: Number(days.toFixed(1)), activeMs, rgb: stars >= 5 };
 }
 
+function defaultDb() {
+  return {
+    users: {},
+    messages: [
+      {
+        id: "1",
+        roomId: "geral",
+        from: "Sistema_2007",
+        color: "#000080",
+        text: "Bem-vindo ao Chat 2007!",
+        time: hora(new Date()),
+      },
+    ],
+    groups: [],
+    posts: [],
+    typing: {},
+  };
+}
+
 function loadDb() {
-  if (!fs.existsSync(DB_FILE)) {
-    fs.writeFileSync(
-      DB_FILE,
-      JSON.stringify(
-        {
-          users: {},
-          messages: [
-            {
-              id: "1",
-              roomId: "geral",
-              from: "Sistema_2007",
-              color: "#000080",
-              text: "Bem-vindo ao Chat 2007!",
-              time: hora(new Date()),
-            },
-          ],
-          groups: [],
-          posts: [],
-          typing: {},
-        },
-        null,
-        2
-      )
-    );
+  try {
+    if (!fs.existsSync(DB_FILE)) {
+      const initial = defaultDb();
+      fs.writeFileSync(DB_FILE, JSON.stringify(initial, null, 2));
+      return initial;
+    }
+    const raw = fs.readFileSync(DB_FILE, "utf8");
+    const db = raw ? JSON.parse(raw) : defaultDb();
+    db.users = db.users || {};
+    db.messages = db.messages || [];
+    db.groups = db.groups || [];
+    db.posts = db.posts || [];
+    db.typing = db.typing || {};
+    return db;
+  } catch (err) {
+    console.error("Erro ao ler db.json, recriando estrutura:", err.message);
+    const fallback = defaultDb();
+    fs.writeFileSync(DB_FILE, JSON.stringify(fallback, null, 2));
+    return fallback;
   }
-  const db = JSON.parse(fs.readFileSync(DB_FILE, "utf8"));
-  db.users = db.users || {};
-  db.messages = db.messages || [];
-  db.groups = db.groups || [];
-  db.posts = db.posts || [];
-  db.typing = db.typing || {};
-  return db;
 }
 
 const saveDb = (db) => fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2));
@@ -109,20 +116,25 @@ function readBody(req) {
         rej(new Error("JSON inválido"));
       }
     });
+    req.on("error", (err) => rej(err));
   });
 }
 
 function sendJson(res, status, payload) {
-  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+  });
   res.end(JSON.stringify(payload));
 }
 
 function authUser(db, nick, pass, now) {
   const cleanNick = String(nick || "").trim();
-  if (!cleanNick || !pass) return { error: "Nick e senha obrigatórios" };
+  const cleanPass = String(pass || "").trim();
+  if (!cleanNick || !cleanPass) return { error: "Nick e senha obrigatórios" };
   const u = db.users[cleanNick];
   if (!u) return { error: "Usuário não encontrado" };
-  if (u.passHash !== hash(pass)) return { error: "Senha incorreta" };
+  if (u.passHash !== hash(cleanPass)) return { error: "Senha incorreta" };
 
   const stats = calcStars(u, now);
   u.activeMs = stats.activeMs;
@@ -136,16 +148,19 @@ function authUser(db, nick, pass, now) {
 }
 
 const server = http.createServer(async (req, res) => {
-  const urlObj = new URL(req.url, "http://localhost");
+  const urlObj = new URL(req.url || "/", "http://localhost");
   const pathname = urlObj.pathname;
   const now = Date.now();
 
   if (req.method === "GET" && pathname === "/") {
     if (!fs.existsSync(HTML_FILE)) {
       res.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" });
-      return res.end("Falta o ficheiro index.html na raiz do repositório.");
+      return res.end("Falta o arquivo index.html na raiz do repositório.");
     }
-    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.writeHead(200, {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+    });
     return fs.createReadStream(HTML_FILE).pipe(res);
   }
 
@@ -170,26 +185,32 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === "GET" && pathname === "/api/state") {
-    const db = loadDb();
-    const auth = authUser(
-      db,
-      urlObj.searchParams.get("nick"),
-      urlObj.searchParams.get("pass"),
-      now
-    );
-    if (auth.error) return sendJson(res, 401, { error: auth.error });
+    try {
+      const db = loadDb();
+      const auth = authUser(
+        db,
+        urlObj.searchParams.get("nick"),
+        urlObj.searchParams.get("pass"),
+        now
+      );
+      if (auth.error) return sendJson(res, 401, { error: auth.error });
 
-    for (const u of Object.values(db.users)) {
-      const st = calcStars(u, now);
-      u.stars = st.stars;
-      u.days = st.days;
-      u.rgb = st.rgb;
-      if (u.status !== "Offline" && u.lastPing && now - Number(u.lastPing) > 45000) {
-        u.status = "Offline";
+      let changed = true;
+      for (const u of Object.values(db.users)) {
+        const st = calcStars(u, now);
+        u.stars = st.stars;
+        u.days = st.days;
+        u.rgb = st.rgb;
+        if (u.status !== "Offline" && u.lastPing && now - Number(u.lastPing) > 45000) {
+          u.status = "Offline";
+        }
       }
+      if (changed) saveDb(db);
+      return sendJson(res, 200, db);
+    } catch (e) {
+      console.error("Erro em /api/state:", e.message);
+      return sendJson(res, 500, { error: "Erro interno ao carregar estado" });
     }
-    saveDb(db);
-    return sendJson(res, 200, db);
   }
 
   if (req.method === "POST" && pathname === "/api/login") {
@@ -218,13 +239,16 @@ const server = http.createServer(async (req, res) => {
           lastActiveAt: now,
         };
         saveDb(db);
+        console.log("Novo usuário criado:", nick);
         return sendJson(res, 200, db.users[nick]);
       }
       const auth = authUser(db, nick, pass, now);
       if (auth.error) return sendJson(res, 401, { error: auth.error });
       saveDb(db);
+      console.log("Login realizado:", nick);
       return sendJson(res, 200, auth.user);
     } catch (e) {
+      console.error("Erro em /api/login:", e.message);
       return sendJson(res, 400, { error: e.message });
     }
   }
@@ -272,124 +296,8 @@ const server = http.createServer(async (req, res) => {
       const auth = authUser(db, body.nick, body.pass, now);
       if (auth.error) return sendJson(res, 401, { error: auth.error });
       const name = String(body.name || "").trim().slice(0, 30);
-      const invited = Array.from(new Set(Array.isArray(body.members) ? body.members : []));
-      const members = Array.from(new Set([auth.user.nick, ...invited])).slice(0, 5);
-      if (!name) return sendJson(res, 400, { error: "Informe um nome para o grupo" });
-      const group = {
-        id: "grp_" + Date.now() + "_" + crypto.randomBytes(2).toString("hex"),
-        name,
-        owner: auth.user.nick,
-        members,
-      };
-      db.groups.push(group);
-      saveDb(db);
-      return sendJson(res, 200, { ok: true, group });
-    } catch (e) {
-      return sendJson(res, 400, { error: e.message });
-    }
-  }
-
-  if (req.method === "POST" && pathname === "/api/pub") {
-    try {
-      const body = await readBody(req);
-      const db = loadDb();
-      const auth = authUser(db, body.nick, body.pass, now);
-      if (auth.error) return sendJson(res, 401, { error: auth.error });
-      const text = String(body.text || "").trim().slice(0, 500);
-      const image = body.imageData ? saveImg(body.imageData) : "";
-      if (!text && !image) {
-        return sendJson(res, 400, { error: "Escreva algo ou envie uma foto" });
-      }
-      db.posts.push({
-        id: "post_" + Date.now() + "_" + crypto.randomBytes(2).toString("hex"),
-        from: auth.user.nick,
-        color: auth.user.color,
-        rgb: auth.user.rgb,
-        text,
-        image,
-        time: dataHora(new Date(now)),
-        reactions: { like: 0, heart: 0 },
-      });
-      saveDb(db);
-      return sendJson(res, 200, { ok: true });
-    } catch (e) {
-      return sendJson(res, 400, { error: e.message });
-    }
-  }
-
-  if (req.method === "POST" && pathname === "/api/react") {
-    try {
-      const body = await readBody(req);
-      const db = loadDb();
-      const auth = authUser(db, body.nick, body.pass, now);
-      if (auth.error) return sendJson(res, 401, { error: auth.error });
-      const post = db.posts.find((p) => p.id === body.postId);
-      if (post && (body.tag === "like" || body.tag === "heart")) {
-        post.reactions = post.reactions || { like: 0, heart: 0 };
-        post.reactions[body.tag] = (post.reactions[body.tag] || 0) + 1;
-        saveDb(db);
-      }
-      return sendJson(res, 200, { ok: true });
-    } catch (e) {
-      return sendJson(res, 400, { error: e.message });
-    }
-  }
-
-  if (req.method === "POST" && pathname === "/api/typ") {
-    try {
-      const body = await readBody(req);
-      const db = loadDb();
-      const auth = authUser(db, body.nick, body.pass, now);
-      if (auth.error) return sendJson(res, 401, { error: auth.error });
-      db.typing[auth.user.nick] = {
-        nick: auth.user.nick,
-        roomId: String(body.roomId || "geral"),
-        at: now,
-      };
-      saveDb(db);
-      return sendJson(res, 200, { ok: true });
-    } catch (e) {
-      return sendJson(res, 400, { error: e.message });
-    }
-  }
-
-  if (req.method === "POST" && pathname === "/api/msg") {
-    try {
-      const body = await readBody(req);
-      const db = loadDb();
-      const auth = authUser(db, body.nick, body.pass, now);
-      if (auth.error) return sendJson(res, 401, { error: auth.error });
-      const text = String(body.text || "").trim().slice(0, 600);
-      const gif = String(body.gif || "").startsWith("data:image/svg+xml")
-        ? String(body.gif)
-        : "";
-      if (!text && !gif) return sendJson(res, 400, { error: "Mensagem vazia" });
-      db.messages.push({
-        id: "msg_" + Date.now() + "_" + crypto.randomBytes(2).toString("hex"),
-        roomId: String(body.roomId || "geral"),
-        from: auth.user.nick,
-        color: auth.user.color,
-        rgb: auth.user.rgb,
-        vip: Boolean(body.vip),
-        text,
-        gif,
-        time: hora(new Date(now)),
-      });
-      if (db.messages.length > 300) {
-        db.messages = db.messages.slice(-300);
-      }
-      saveDb(db);
-      return sendJson(res, 200, { ok: true });
-    } catch (e) {
-      return sendJson(res, 400, { error: e.message });
-    }
-  }
-
-  res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
-  res.end("Rota não encontrada");
-});
-
-server.listen(PORT, () => {
-  console.log("Servidor rodando na porta " + PORT);
-});
-      
+      const invited = Array.from(
+        new Set(Array.isArray(body.members) ? body.members : [])
+      );
+      const members = Array.from(new Set([auth.user.nick,
+  
