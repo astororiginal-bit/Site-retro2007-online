@@ -77,7 +77,7 @@ function loadDb() {
     db.typing = db.typing || {};
     return db;
   } catch (err) {
-    console.error("Erro ao ler db.json, recriando estrutura:", err.message);
+    console.error("Erro ao ler db.json, recriando:", err.message);
     const fallback = defaultDb();
     fs.writeFileSync(DB_FILE, JSON.stringify(fallback, null, 2));
     return fallback;
@@ -195,17 +195,20 @@ const server = http.createServer(async (req, res) => {
       );
       if (auth.error) return sendJson(res, 401, { error: auth.error });
 
-      let changed = true;
       for (const u of Object.values(db.users)) {
         const st = calcStars(u, now);
         u.stars = st.stars;
         u.days = st.days;
         u.rgb = st.rgb;
-        if (u.status !== "Offline" && u.lastPing && now - Number(u.lastPing) > 45000) {
+        if (
+          u.status !== "Offline" &&
+          u.lastPing &&
+          now - Number(u.lastPing) > 45000
+        ) {
           u.status = "Offline";
         }
       }
-      if (changed) saveDb(db);
+      saveDb(db);
       return sendJson(res, 200, db);
     } catch (e) {
       console.error("Erro em /api/state:", e.message);
@@ -299,5 +302,128 @@ const server = http.createServer(async (req, res) => {
       const invited = Array.from(
         new Set(Array.isArray(body.members) ? body.members : [])
       );
-      const members = Array.from(new Set([auth.user.nick,
-  
+      const members = Array.from(new Set([auth.user.nick, ...invited])).slice(
+        0,
+        5
+      );
+      if (!name) {
+        return sendJson(res, 400, { error: "Informe um nome para o grupo" });
+      }
+      const group = {
+        id: "grp_" + Date.now() + "_" + crypto.randomBytes(2).toString("hex"),
+        name,
+        owner: auth.user.nick,
+        members,
+      };
+      db.groups.push(group);
+      saveDb(db);
+      return sendJson(res, 200, { ok: true, group });
+    } catch (e) {
+      return sendJson(res, 400, { error: e.message });
+    }
+  }
+
+  if (req.method === "POST" && pathname === "/api/pub") {
+    try {
+      const body = await readBody(req);
+      const db = loadDb();
+      const auth = authUser(db, body.nick, body.pass, now);
+      if (auth.error) return sendJson(res, 401, { error: auth.error });
+      const text = String(body.text || "").trim().slice(0, 500);
+      const image = body.imageData ? saveImg(body.imageData) : "";
+      if (!text && !image) {
+        return sendJson(res, 400, { error: "Escreva algo ou envie uma foto" });
+      }
+      db.posts.push({
+        id: "post_" + Date.now() + "_" + crypto.randomBytes(2).toString("hex"),
+        from: auth.user.nick,
+        color: auth.user.color,
+        rgb: auth.user.rgb,
+        text,
+        image,
+        time: dataHora(new Date(now)),
+        reactions: { like: 0, heart: 0 },
+      });
+      saveDb(db);
+      return sendJson(res, 200, { ok: true });
+    } catch (e) {
+      return sendJson(res, 400, { error: e.message });
+    }
+  }
+
+  if (req.method === "POST" && pathname === "/api/react") {
+    try {
+      const body = await readBody(req);
+      const db = loadDb();
+      const auth = authUser(db, body.nick, body.pass, now);
+      if (auth.error) return sendJson(res, 401, { error: auth.error });
+      const post = db.posts.find((p) => p.id === body.postId);
+      if (post && (body.tag === "like" || body.tag === "heart")) {
+        post.reactions = post.reactions || { like: 0, heart: 0 };
+        post.reactions[body.tag] = (post.reactions[body.tag] || 0) + 1;
+        saveDb(db);
+      }
+      return sendJson(res, 200, { ok: true });
+    } catch (e) {
+      return sendJson(res, 400, { error: e.message });
+    }
+  }
+
+  if (req.method === "POST" && pathname === "/api/typ") {
+    try {
+      const body = await readBody(req);
+      const db = loadDb();
+      const auth = authUser(db, body.nick, body.pass, now);
+      if (auth.error) return sendJson(res, 401, { error: auth.error });
+      db.typing[auth.user.nick] = {
+        nick: auth.user.nick,
+        roomId: String(body.roomId || "geral"),
+        at: now,
+      };
+      saveDb(db);
+      return sendJson(res, 200, { ok: true });
+    } catch (e) {
+      return sendJson(res, 400, { error: e.message });
+    }
+  }
+
+  if (req.method === "POST" && pathname === "/api/msg") {
+    try {
+      const body = await readBody(req);
+      const db = loadDb();
+      const auth = authUser(db, body.nick, body.pass, now);
+      if (auth.error) return sendJson(res, 401, { error: auth.error });
+      const text = String(body.text || "").trim().slice(0, 600);
+      const gif = String(body.gif || "").startsWith("data:image/svg+xml")
+        ? String(body.gif)
+        : "";
+      if (!text && !gif) return sendJson(res, 400, { error: "Mensagem vazia" });
+      db.messages.push({
+        id: "msg_" + Date.now() + "_" + crypto.randomBytes(2).toString("hex"),
+        roomId: String(body.roomId || "geral"),
+        from: auth.user.nick,
+        color: auth.user.color,
+        rgb: auth.user.rgb,
+        vip: Boolean(body.vip),
+        text,
+        gif,
+        time: hora(new Date(now)),
+      });
+      if (db.messages.length > 300) {
+        db.messages = db.messages.slice(-300);
+      }
+      saveDb(db);
+      return sendJson(res, 200, { ok: true });
+    } catch (e) {
+      return sendJson(res, 400, { error: e.message });
+    }
+  }
+
+  res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+  res.end("Rota não encontrada");
+});
+
+server.listen(PORT, "0.0.0.0", () => {
+  console.log("Servidor rodando na porta " + PORT);
+});
+      
