@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt">
+<html lang="pt-BR">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -172,6 +172,7 @@
     let lastMsgCount = 0;
     let lastNudge = 0;
     let vipOn = false;
+    let pollTimer = null;
 
     try {
       U = localStorage.getItem("u2007") || "";
@@ -201,10 +202,12 @@
           `<button onclick="sendGifByIdx(${idx})"><img src="${g.u}" alt="${esc(g.n)}" style="width:42px;height:32px;display:block;margin:auto"><small>${esc(g.n)}</small></button>`
         ).join("");
       }
+      if (!pollTimer) {
+        pollTimer = setInterval(poll, 3500);
+      }
       if (U && P && $("lNick") && $("lPass")) {
         $("lNick").value = U;
         $("lPass").value = P;
-        login();
       }
     }
 
@@ -466,6 +469,4 @@
       lastNudge = now;
       $("mainWin").style.transform = "translateX(5px)";
       setTimeout(() => { $("mainWin").style.transform = "translateX(-5px)"; }, 80);
-      setTimeout(() => { $("mainWin").style.transform = ""; }, 160);
-      playRetro("call", true);
-     
+      setTimeout
